@@ -111,13 +111,6 @@ void llama_model_oellm_ambitious::load_arch_hparams(llama_model_loader & ml) {
                 (eg_gates != 1 && eg_gates != mhc_n)) {
             throw std::runtime_error("oellm-ambitious: inconsistent Engram metadata");
         }
-        eg_offsets.assign(eg_sizes.size(), 0);
-        for (size_t l = 1; l < eg_sizes.size(); ++l) {
-            eg_offsets[l] = eg_offsets[l - 1] + eg_sizes[l - 1];
-        }
-        if (eg_offsets.back() + eg_sizes.back() > INT32_MAX) {
-            throw std::runtime_error("oellm-ambitious: Engram rows do not fit int32");
-        }
     }
 
     for (uint32_t il = 0; il < n_layer; ++il) {
@@ -228,11 +221,12 @@ void llama_model_oellm_ambitious::load_arch_tensors(llama_model_loader &) {
                 } break;
             case BLOCK_ENGRAM:
                 {
-                    const int64_t n_rows  = eg_offsets.back() + eg_sizes.back();
                     const int64_t mem_dim = (int64_t) eg_dim * eg_n_lookups();
                     const int64_t g       = eg_gates;
                     const int64_t n_taps  = (eg_kernel - 1) * eg_max_order() + 1;
-                    e.eg_table      = create_tensor(tn(LLM_TENSOR_ENGRAM_TABLE,       "weight", i), {eg_dim, n_rows}, TENSOR_READ_LAZY);
+                    for (uint32_t l = 0; l < eg_n_lookups(); ++l) {
+                        e.eg_tables.push_back(create_tensor(tn(LLM_TENSOR_ENGRAM_TABLE, "weight", i, l), {eg_dim, eg_sizes[l]}, TENSOR_READ_LAZY));
+                    }
                     if (!eg_sign_mult.empty()) {
                         e.eg_sign   = create_tensor(tn(LLM_TENSOR_ENGRAM_SIGN,        "weight", i), {eg_dim, eg_sign_n}, 0);
                     }
@@ -256,7 +250,8 @@ std::unique_ptr<llm_graph_context> llama_model_oellm_ambitious::build_arch_graph
 }
 
 // rows of the Engram tables, as OellmEngram._rows / OellmEngramV2._sign_rows: shifted = token_map[id] + 1 (0 before the
-// sequence start), hash_n = xor_{i<n} shifted[t-i]*mult[i] in int64 arithmetic, row = hash mod size + offset (floor mod)
+// sequence start), hash_n = xor_{i<n} shifted[t-i]*mult[i] in int64 arithmetic, row = hash mod size (floor mod) in the
+// table of the lookup
 void llama_model_oellm_ambitious::engram_rows(int e, const llama_ubatch & ubatch, const std::vector<llama_token> & prev,
         std::vector<int32_t> & rows, std::vector<int32_t> & sign_rows) const {
     const int64_t n_lk   = eg_n_lookups();
@@ -304,7 +299,7 @@ void llama_model_oellm_ambitious::engram_rows(int e, const llama_ubatch & ubatch
                         hs ^= hist[s]*smult[l*n_ord + s];
                     }
                 }
-                rows[i*n_lk + l] = (int32_t) (floor_mod(hr, eg_sizes[l]) + eg_offsets[l]);
+                rows[l*ubatch.n_tokens + i] = (int32_t) floor_mod(hr, eg_sizes[l]);
                 if (smult) {
                     sign_rows[i*n_lk + l] = (int32_t) floor_mod(hs, eg_sign_n);
                 }
@@ -331,9 +326,11 @@ public:
         std::vector<int32_t> s;
         for (size_t e = 0; e < rows.size(); ++e) {
             model.engram_rows((int) e, *ubatch, prev, r, s);
-            const auto * table = model.ext[layer[e]].eg_table;
-            if (model.can_prefetch.count(table)) {
-                llama_prefetch_rows(table, r.data(), r.size());
+            const auto & tables = model.ext[layer[e]].eg_tables;
+            for (size_t l = 0; l < tables.size(); ++l) {
+                if (model.can_prefetch.count(tables[l])) {
+                    llama_prefetch_rows(tables[l], r.data() + l*ubatch->n_tokens, ubatch->n_tokens);
+                }
             }
             if (rows[e]->buffer) {
                 ggml_backend_tensor_set(rows[e], r.data(), 0, r.size()*sizeof(int32_t));
@@ -594,11 +591,27 @@ ggml_tensor * llama_model_oellm_ambitious::graph::build_engram(llm_graph_input_r
     const int64_t n_seqs = ubatch.n_seqs;
     const int64_t n_st   = ubatch.n_seq_tokens;
 
-    ggml_tensor * emb = ggml_get_rows(ctx0, e.eg_table, rows); // [D, L*T]
-    if (e.eg_sign) {
-        emb = ggml_mul(ctx0, emb, ggml_get_rows(ctx0, e.eg_sign, sign_rows));
+    // one gather per lookup table, then the lookups side by side per token: [D*L, T]
+    std::vector<ggml_tensor *> parts;
+    for (int64_t l = 0; l < L; ++l) {
+        ggml_tensor * r = ggml_view_1d(ctx0, rows, n_tokens, l*n_tokens*ggml_element_size(rows));
+        parts.push_back(ggml_get_rows(ctx0, e.eg_tables[l], r));
     }
-    emb = ggml_reshape_2d(ctx0, emb, D*L, n_tokens);
+    while (parts.size() > 1) {
+        std::vector<ggml_tensor *> next;
+        for (size_t i = 0; i + 1 < parts.size(); i += 2) {
+            next.push_back(ggml_concat(ctx0, parts[i], parts[i + 1], 0));
+        }
+        if (parts.size() % 2) {
+            next.push_back(parts.back());
+        }
+        parts.swap(next);
+    }
+    ggml_tensor * emb = parts[0];
+    if (e.eg_sign) {
+        ggml_tensor * sg = ggml_get_rows(ctx0, e.eg_sign, sign_rows); // [D, L*T], lookups inside the token
+        emb = ggml_mul(ctx0, emb, ggml_reshape_2d(ctx0, sg, D*L, n_tokens));
+    }
     cb(emb, "engram_emb", il);
 
     ggml_tensor * k = ggml_reshape_3d(ctx0, build_lora_mm(e.eg_key, emb), n_embd, G, n_tokens);

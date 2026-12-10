@@ -3673,7 +3673,7 @@ struct llama_model_oellm_ambitious : public llama_model_base {
         ggml_tensor * attn_gate = nullptr;
         ggml_tensor * ssm_g_b_b = nullptr;
 
-        ggml_tensor * eg_table      = nullptr;
+        std::vector<ggml_tensor *> eg_tables; // one per lookup (order x head)
         ggml_tensor * eg_sign       = nullptr;
         ggml_tensor * eg_key        = nullptr;
         ggml_tensor * eg_value      = nullptr;
@@ -3712,7 +3712,6 @@ struct llama_model_oellm_ambitious : public llama_model_base {
     uint32_t eg_sign_n   = 0;
     float    eg_query_eps = 1e-5f;
     std::vector<uint32_t> eg_sizes;
-    std::vector<int64_t>  eg_offsets;
     std::vector<uint64_t> eg_mult;      // [n_engram_layers][n_lookups][max_order]
     std::vector<uint64_t> eg_sign_mult; // same layout, empty without the sign hash
 
@@ -3720,7 +3719,8 @@ struct llama_model_oellm_ambitious : public llama_model_base {
     uint32_t eg_max_order() const;
     int      eg_index(int il) const;
 
-    // table rows (and sign rows) of the ubatch tokens, [n_tokens][n_lookups], from the token ids and their predecessors
+    // rows of the per-lookup tables [n_lookups][n_tokens] and of the sign table [n_tokens][n_lookups], from the token
+    // ids and their predecessors
     void engram_rows(int e, const llama_ubatch & ubatch, const std::vector<llama_token> & prev,
             std::vector<int32_t> & rows, std::vector<int32_t> & sign_rows) const;
 

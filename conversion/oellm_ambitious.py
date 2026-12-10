@@ -345,7 +345,13 @@ class OellmAmbitiousModel(TextModel):
         dense = torch.zeros(h, (k - 1) * dil + 1)
         dense[:, ::dil] = conv
 
-        out = [(self._name(T.ENGRAM_TABLE, bid), d["table"]),
+        # one tensor per lookup table (bounded memory in the converter and the quantizer: a layer's table is 80 GB)
+        out = []
+        off = 0
+        for l, size in enumerate(hp["engram_table_sizes"]):
+            out.append((f"blk.{bid}.engram_table.{l}.weight", d["table"][off:off + size]))
+            off += size
+        out += [
                (self._name(T.ENGRAM_KEY, bid), key),
                (self._name(T.ENGRAM_VALUE, bid), d["value_proj.weight"]),
                (self._name(T.ENGRAM_NORM_HIDDEN, bid), nh),

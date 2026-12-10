@@ -958,7 +958,7 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
     { LLM_TENSOR_MHC_FN,                                 "blk.%d.mhc_fn" },
     { LLM_TENSOR_MHC_BASE,                               "blk.%d.mhc_base" },
     { LLM_TENSOR_MHC_SCALE,                              "blk.%d.mhc_scale" },
-    { LLM_TENSOR_ENGRAM_TABLE,                           "blk.%d.engram_table" },
+    { LLM_TENSOR_ENGRAM_TABLE,                           "blk.%d.engram_table.%d" },
     { LLM_TENSOR_ENGRAM_SIGN,                            "blk.%d.engram_sign" },
     { LLM_TENSOR_ENGRAM_KEY,                             "blk.%d.engram_key" },
     { LLM_TENSOR_ENGRAM_VALUE,                           "blk.%d.engram_value" },

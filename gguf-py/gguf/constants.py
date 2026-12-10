@@ -2647,7 +2647,7 @@ TENSOR_NAMES: dict[MODEL_TENSOR, str] = {
     MODEL_TENSOR.MHC_FN: "blk.{bid}.mhc_fn",
     MODEL_TENSOR.MHC_BASE: "blk.{bid}.mhc_base",
     MODEL_TENSOR.MHC_SCALE: "blk.{bid}.mhc_scale",
-    MODEL_TENSOR.ENGRAM_TABLE: "blk.{bid}.engram_table",
+    MODEL_TENSOR.ENGRAM_TABLE: "blk.{bid}.engram_table.{xid}",
     MODEL_TENSOR.ENGRAM_SIGN: "blk.{bid}.engram_sign",
     MODEL_TENSOR.ENGRAM_KEY: "blk.{bid}.engram_key",
     MODEL_TENSOR.ENGRAM_VALUE: "blk.{bid}.engram_value",
