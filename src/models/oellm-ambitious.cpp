@@ -223,7 +223,6 @@ void llama_model_oellm_ambitious::load_arch_tensors(llama_model_loader &) {
                 {
                     const int64_t mem_dim = (int64_t) eg_dim * eg_n_lookups();
                     const int64_t g       = eg_gates;
-                    const int64_t n_taps  = (eg_kernel - 1) * eg_max_order() + 1;
                     for (uint32_t l = 0; l < eg_n_lookups(); ++l) {
                         e.eg_tables.push_back(create_tensor(tn(LLM_TENSOR_ENGRAM_TABLE, "weight", i, l), {eg_dim, eg_sizes[l]}, TENSOR_READ_LAZY));
                     }
@@ -235,7 +234,7 @@ void llama_model_oellm_ambitious::load_arch_tensors(llama_model_loader &) {
                     e.eg_norm_hid   = create_tensor(tn(LLM_TENSOR_ENGRAM_NORM_HIDDEN, "weight", i), {n_embd, g}, 0);
                     e.eg_norm_key   = create_tensor(tn(LLM_TENSOR_ENGRAM_NORM_KEY,    "weight", i), {n_embd, g}, 0);
                     e.eg_norm_conv  = create_tensor(tn(LLM_TENSOR_ENGRAM_NORM_CONV,   "weight", i), {n_embd}, 0);
-                    e.eg_conv       = create_tensor(tn(LLM_TENSOR_ENGRAM_CONV,        "weight", i), {n_taps, n_embd}, 0);
+                    e.eg_conv       = create_tensor(tn(LLM_TENSOR_ENGRAM_CONV,        "weight", i), {eg_kernel, n_embd}, 0);
                     e.eg_gate_scale = create_tensor(tn(LLM_TENSOR_ENGRAM_GATE_SCALE,  "weight", i), {g}, 0);
                     e.eg_query_mix  = create_tensor(tn(LLM_TENSOR_ENGRAM_QUERY_MIX,   "weight", i), {g}, 0);
                 } break;
@@ -645,8 +644,10 @@ ggml_tensor * llama_model_oellm_ambitious::graph::build_engram(llm_graph_input_r
     ggml_tensor * gated   = ggml_mul(ctx0, vrep, alpha);                                      // [n_embd, G, T]
     ggml_tensor * conv_in = ggml_mul(ctx0, ggml_mul(ctx0, vrep, e.eg_norm_conv), bt);
 
-    // dilated causal depthwise conv as a dense kernel over the last (kernel - 1)*dilation + 1 positions
-    const int64_t n_hist = e.eg_conv->ne[0] - 1;
+    // causal depthwise conv of dilation max(orders), the streams as channels: [n_hist + n_st, C, S] -> [C, n_st, S]
+    const int64_t K      = am.eg_kernel;
+    const int64_t dil    = am.eg_max_order();
+    const int64_t n_hist = (K - 1)*dil;
     const int64_t C      = G*n_embd;
     ggml_tensor * conv_states_all = inp->mctx->get_r_l(il);
     ggml_tensor * rs = build_rs(inp, conv_states_all, hparams.n_embd_r(), n_seqs);
@@ -654,8 +655,22 @@ ggml_tensor * llama_model_oellm_ambitious::graph::build_engram(llm_graph_input_r
     ggml_tensor * conv_x = ggml_concat(ctx0, state, ggml_transpose(ctx0, ggml_reshape_3d(ctx0, conv_in, C, n_st, n_seqs)), 0);
     build_conv_state_store(inp, conv_states_all, conv_x, n_hist, 0);
 
-    ggml_tensor * wconv = G > 1 ? ggml_repeat_4d(ctx0, e.eg_conv, n_hist + 1, C, 1, 1) : e.eg_conv;
-    ggml_tensor * conv = ggml_ssm_conv(ctx0, conv_x, wconv);                                 // [C, n_st, S]
+    ggml_tensor * wc = G > 1 ? ggml_repeat_4d(ctx0, e.eg_conv, K, C, 1, 1) : e.eg_conv; // [K, C]
+    ggml_tensor * conv;
+    if (cparams.fused_conv_2d_dw) {
+        // each channel is an image of one row
+        ggml_tensor * img = ggml_reshape_4d(ctx0, conv_x, conv_x->ne[0], 1, C, n_seqs);
+        ggml_tensor * knl = ggml_reshape_4d(ctx0, wc, K, 1, 1, C);
+        ggml_tensor * y   = ggml_conv_2d_dw_direct(ctx0, knl, img, 1, 1, 0, 0, dil, 1);
+        res->add_fused_node({LLM_FUSED_OP_CONV_2D_DW, y, il});
+        conv = ggml_cont(ctx0, ggml_transpose(ctx0, ggml_reshape_3d(ctx0, y, n_st, C, n_seqs)));
+    } else {
+        ggml_tensor * x2 = ggml_reshape_3d(ctx0, conv_x, conv_x->ne[0], 1, C*n_seqs);
+        ggml_tensor * ks = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, K, 1);
+        ggml_tensor * im = ggml_im2col(ctx0, ks, x2, 1, 0, 0, 0, dil, 0, false, GGML_TYPE_F32);
+        ggml_tensor * y  = ggml_mul_mat(ctx0, ggml_reshape_3d(ctx0, wc, K, 1, C), ggml_reshape_4d(ctx0, im, K, n_st, C, n_seqs));
+        conv = ggml_reshape_3d(ctx0, ggml_cont(ctx0, ggml_permute(ctx0, y, 2, 1, 0, 3)), C, n_st, n_seqs);
+    }
     conv = ggml_reshape_3d(ctx0, ggml_silu(ctx0, conv), n_embd, G, n_tokens);
 
     ggml_tensor * out = ggml_add(ctx0, conv, gated);

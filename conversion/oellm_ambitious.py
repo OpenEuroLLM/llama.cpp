@@ -338,12 +338,7 @@ class OellmAmbitiousModel(TextModel):
         else:
             mix = torch.full((g,), 1.0 if hp.get("engram_branch_query") == "stream" else 0.0)
 
-        # the depthwise conv of dilation max(orders) as a dense kernel over the history
-        conv = LazyTorchTensor.to_eager(d["conv1d.weight"]).reshape(h, -1).float()
-        k = conv.shape[1]
-        dil = max(hp["engram_ngram_orders"])
-        dense = torch.zeros(h, (k - 1) * dil + 1)
-        dense[:, ::dil] = conv
+        conv = LazyTorchTensor.to_eager(d["conv1d.weight"]).reshape(h, -1).float()  # [n_embd, kernel], dilation max(orders)
 
         # one tensor per lookup table (bounded memory in the converter and the quantizer: a layer's table is 80 GB)
         out = []
@@ -357,7 +352,7 @@ class OellmAmbitiousModel(TextModel):
                (self._name(T.ENGRAM_NORM_HIDDEN, bid), nh),
                (self._name(T.ENGRAM_NORM_KEY, bid), nk),
                (self._name(T.ENGRAM_NORM_CONV, bid), d["conv_norm.weight"]),
-               (self._name(T.ENGRAM_CONV, bid), dense),
+               (self._name(T.ENGRAM_CONV, bid), conv),
                (self._name(T.ENGRAM_GATE_SCALE, bid), scale),
                (self._name(T.ENGRAM_QUERY_MIX, bid), mix)]
         if "sign_table" in d:
