@@ -384,52 +384,76 @@ llama_model_oellm_ambitious::graph::mhc_read llama_model_oellm_ambitious::graph:
 
     ggml_tensor * pre  = ggml_sigmoid(ctx0, part(0, n, 0));
     ggml_tensor * post = ggml_scale(ctx0, ggml_sigmoid(ctx0, part(n, n, 1)), 2.0f);
-    ggml_tensor * res  = part(2*n, n*n, 2); // [n*n, T]: res[i*n + j], stream i reads stream j
 
-    // Sinkhorn in exp space (log-space normalisations of the reference = divisions): softmax over i, then
-    // alternately normalise over j and i. a is [i, j, T]
-    ggml_tensor * a = ggml_cont(ctx0, ggml_permute(ctx0, ggml_reshape_3d(ctx0, res, n, n, nt), 1, 0, 2, 3));
-    a = ggml_soft_max(ctx0, a);
-    for (uint32_t it = 0; it < am.mhc_iters; ++it) {
-        if (it > 0) {
-            a = ggml_div(ctx0, a, ggml_sum_rows(ctx0, a));
+    // Sinkhorn of the residual mix comb [dst, src, T] (the converter stores the logits as dst + n*src). The reference
+    // normalises in log space; in exp space that is a softmax over dst, then alternate normalisations over src and dst
+    ggml_tensor * comb = nullptr;
+    if (cparams.fused_dsv4_hc_comb && n == 4) {
+        // the DeepSeek V4 kernel with eps = 0 is the same sequence of normalisations
+        comb = ggml_dsv4_hc_comb(ctx0, mix, e.mhc_scale, e.mhc_base, 0.0f, (int32_t) am.mhc_iters);
+        res->add_fused_node({LLM_FUSED_OP_DSV4_HC_COMB, comb, il});
+    } else {
+        comb = ggml_reshape_3d(ctx0, part(2*n, n*n, 2), n, n, nt);
+        comb = ggml_soft_max(ctx0, comb);
+        for (uint32_t it = 0; it < am.mhc_iters; ++it) {
+            if (it > 0) {
+                comb = ggml_div(ctx0, comb, ggml_sum_rows(ctx0, comb));
+            }
+            ggml_tensor * ct = ggml_cont(ctx0, ggml_permute(ctx0, comb, 1, 0, 2, 3)); // [src, dst, T]
+            comb = ggml_div(ctx0, comb, ggml_permute(ctx0, ggml_sum_rows(ctx0, ct), 1, 0, 2, 3));
         }
-        ggml_tensor * at = ggml_cont(ctx0, ggml_permute(ctx0, a, 1, 0, 2, 3)); // [j, i, T]
-        ggml_tensor * rs = ggml_sum_rows(ctx0, at);                             // [1, i, T]
-        a = ggml_div(ctx0, a, ggml_permute(ctx0, rs, 1, 0, 2, 3));
     }
-    cb(a, "mhc_res", il);
+    cb(comb, "mhc_comb", il);
 
-    ggml_tensor * st = ggml_cont(ctx0, ggml_permute(ctx0, streams, 1, 0, 2, 3)); // [n, n_embd, T]
-    ggml_tensor * x  = ggml_mul_mat(ctx0, st, ggml_reshape_3d(ctx0, pre, n, 1, nt));
-    x = ggml_reshape_2d(ctx0, x, n_embd, nt);
+    ggml_tensor * x;
+    if (cparams.fused_dsv4_hc_pre && n == 4) {
+        x = ggml_dsv4_hc_pre(ctx0, streams, pre);
+        res->add_fused_node({LLM_FUSED_OP_DSV4_HC_PRE, x, il});
+    } else {
+        ggml_tensor * st = ggml_cont(ctx0, ggml_permute(ctx0, streams, 1, 0, 2, 3)); // [n, n_embd, T]
+        x = ggml_reshape_2d(ctx0, ggml_mul_mat(ctx0, st, ggml_reshape_3d(ctx0, pre, n, 1, nt)), n_embd, nt);
+    }
     cb(x, "mhc_x", il);
 
     mhc_read rd;
     rd.x    = x;
-    rd.post = ggml_reshape_3d(ctx0, post, 1, n, nt);
-    rd.mix  = ggml_cont(ctx0, ggml_permute(ctx0, a, 1, 0, 2, 3)); // [j, i, T]
+    rd.post = post;
+    rd.comb = comb;
     return rd;
 }
 
 // out: [n_embd, T] (written to every stream) or [n_embd, n, T] (one output per stream)
 ggml_tensor * llama_model_oellm_ambitious::graph::build_mhc_write(ggml_tensor * streams, ggml_tensor * out, const mhc_read & rd, bool per_stream, int il) {
+    const int64_t n  = am.mhc_n;
     const int64_t nt = streams->ne[2];
 
-    ggml_tensor * st    = ggml_cont(ctx0, ggml_permute(ctx0, streams, 1, 0, 2, 3)); // [n(j), n_embd, T]
-    ggml_tensor * mixed = ggml_mul_mat(ctx0, st, rd.mix);                          // [n_embd, n(i), T]
+    // the V layer's residual gate rho: (1 - rho) streams + rho comb(streams) + post (x) out
+    const float rho  = am.blocks[il] == BLOCK_KVSHARE ? am.res_gate[il] : 1.0f;
+    const bool  gate = rho != 1.0f;
 
-    const float rho = am.res_gate[il];
-    if (am.blocks[il] == BLOCK_KVSHARE && rho != 1.0f) {
-        // the V layer's residual gate: (1 - rho) streams + rho mix(streams)
+    if (cparams.fused_dsv4_hc_post && n == 4 && !per_stream && fabsf(rho) > 1e-3f) {
+        ggml_tensor * x = gate ? ggml_scale(ctx0, out, 1.0f/rho) : out;
+        ggml_tensor * r = ggml_dsv4_hc_post(ctx0, x, streams, rd.post, rd.comb);
+        res->add_fused_node({LLM_FUSED_OP_DSV4_HC_POST, r, il});
+        if (gate) {
+            r = ggml_add(ctx0, ggml_scale(ctx0, r, rho), ggml_scale(ctx0, streams, 1.0f - rho));
+        }
+        return r;
+    }
+
+    ggml_tensor * st    = ggml_cont(ctx0, ggml_permute(ctx0, streams, 1, 0, 2, 3));                // [src, n_embd, T]
+    ggml_tensor * mix   = ggml_cont(ctx0, ggml_permute(ctx0, rd.comb, 1, 0, 2, 3));                // [src, dst, T]
+    ggml_tensor * mixed = ggml_mul_mat(ctx0, st, mix);                                             // [n_embd, dst, T]
+    if (gate) {
         mixed = ggml_add(ctx0, ggml_scale(ctx0, mixed, rho), ggml_scale(ctx0, streams, 1.0f - rho));
     }
 
+    ggml_tensor * post = ggml_reshape_3d(ctx0, rd.post, 1, n, nt);
     ggml_tensor * w;
     if (per_stream) {
-        w = ggml_mul(ctx0, out, rd.post);
+        w = ggml_mul(ctx0, out, post);
     } else {
-        w = ggml_mul_mat(ctx0, ggml_reshape_3d(ctx0, out, 1, n_embd, nt), rd.post);
+        w = ggml_mul_mat(ctx0, ggml_reshape_3d(ctx0, out, 1, n_embd, nt), post);
     }
     return ggml_add(ctx0, mixed, w);
 }

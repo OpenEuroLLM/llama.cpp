@@ -229,7 +229,12 @@ class OellmAmbitiousModel(TextModel):
                               {"phi", "b_pre", "b_post", "b_res", "alpha_pre", "alpha_post", "alpha_res"})
             if d is None:
                 return []
-            base = torch.cat([d["b_pre"].reshape(-1), d["b_post"].reshape(-1), d["b_res"].reshape(-1)])
+            # the residual logits as dst + n*src (the DeepSeek V4 hc_comb layout); HF res.view(n, n)[dst, src]
+            nn = hp["mhc_expansion_rate"]
+            phi = d["phi"]
+            phi = torch.cat([phi[:, :2 * nn], phi[:, 2 * nn:].reshape(-1, nn, nn).transpose(1, 2).reshape(-1, nn * nn)], dim=1)
+            d["phi"] = phi
+            base = torch.cat([d["b_pre"].reshape(-1), d["b_post"].reshape(-1), d["b_res"].reshape(nn, nn).T.reshape(-1)])
             scale = torch.cat([d["alpha_pre"].reshape(-1), d["alpha_post"].reshape(-1), d["alpha_res"].reshape(-1)])
             return [(self._name(T.MHC_FN, bid), d["phi"].T.contiguous()),
                     (self._name(T.MHC_BASE, bid), base), (self._name(T.MHC_SCALE, bid), scale)]

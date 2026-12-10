@@ -3735,8 +3735,8 @@ struct llama_model_oellm_ambitious : public llama_model_base {
 
         struct mhc_read {
             ggml_tensor * x;    // [n_embd, n_tokens]
-            ggml_tensor * post; // [1, n, n_tokens]
-            ggml_tensor * mix;  // [n, n, n_tokens], [j, i]: stream i reads mix[j, i] of stream j
+            ggml_tensor * post; // [n, n_tokens]
+            ggml_tensor * comb; // [dst, src, n_tokens]: stream dst reads comb[dst, src] of stream src
         };
 
         mhc_read build_mhc_read(ggml_tensor * streams, int il);
