@@ -196,6 +196,7 @@ enum llm_arch {
     LLM_ARCH_INKLING2,
     LLM_ARCH_INKLING2_LOOP,
     LLM_ARCH_DOMYN_EDGE,
+    LLM_ARCH_OELLM_AMBITIOUS,
     LLM_ARCH_UNKNOWN,
 };
 
@@ -435,6 +436,27 @@ enum llm_kv {
     LLM_KV_KDA_HEAD_DIM,
     LLM_KV_KDA_SAFE_GATE,
     LLM_KV_KDA_GATE_LOWER_BOUND,
+    LLM_KV_KDA_HEAD_COUNT,
+    LLM_KV_KDA_BETA_MAX,
+    LLM_KV_KDA_NORM_EPS,
+
+    LLM_KV_OELLM_BLOCK_TYPES,
+    LLM_KV_OELLM_KV_SHARE_SOURCES,
+    LLM_KV_OELLM_KV_SHARE_RES_GATE,
+    LLM_KV_OELLM_XSA_EPS,
+    LLM_KV_OELLM_PAB_FLOOR,
+    LLM_KV_OELLM_PAB_EXPERTS,
+    LLM_KV_OELLM_PAB_MLP,
+    LLM_KV_OELLM_ENGRAM_NGRAM_ORDERS,
+    LLM_KV_OELLM_ENGRAM_HEAD_COUNT,
+    LLM_KV_OELLM_ENGRAM_EMBED_DIM,
+    LLM_KV_OELLM_ENGRAM_CONV_KERNEL,
+    LLM_KV_OELLM_ENGRAM_TABLE_SIZES,
+    LLM_KV_OELLM_ENGRAM_HASH_MULTIPLIERS,
+    LLM_KV_OELLM_ENGRAM_SIGN_MULTIPLIERS,
+    LLM_KV_OELLM_ENGRAM_SIGN_TABLE_SIZE,
+    LLM_KV_OELLM_ENGRAM_GATE_COUNT,
+    LLM_KV_OELLM_ENGRAM_QUERY_EPS,
 
     LLM_KV_WKV_HEAD_SIZE,
 
@@ -936,6 +958,19 @@ enum llm_tensor {
     LLM_TENSOR_ENGRAM_LOOKUP_NORM,   // hy_v4_flash: per-head RMSNorm of the looked-up rows
     LLM_TENSOR_ENGRAM_PRE_GAMMA,     // hy_v4_flash: scales the normed value before the gate
     LLM_TENSOR_ENGRAM_HC_SCALE,      // hy_v4_flash: per-hc per-channel additive gate offset
+    LLM_TENSOR_MHC_FN,               // oellm-ambitious: mHC coefficient projection [n*n_embd, 2n+n*n]
+    LLM_TENSOR_MHC_BASE,             // oellm-ambitious: mHC biases (pre | post | res)
+    LLM_TENSOR_MHC_SCALE,            // oellm-ambitious: mHC alphas (pre, post, res)
+    LLM_TENSOR_ENGRAM_TABLE,         // oellm-ambitious: hashed n-gram rows of one Engram layer
+    LLM_TENSOR_ENGRAM_SIGN,          // oellm-ambitious: +-1 sign rows
+    LLM_TENSOR_ENGRAM_KEY,           // oellm-ambitious: key projections of all gates
+    LLM_TENSOR_ENGRAM_VALUE,
+    LLM_TENSOR_ENGRAM_NORM_HIDDEN,   // oellm-ambitious: query norm gains [n_embd, n_gates]
+    LLM_TENSOR_ENGRAM_NORM_KEY,      // oellm-ambitious: key norm gains [n_embd, n_gates]
+    LLM_TENSOR_ENGRAM_NORM_CONV,
+    LLM_TENSOR_ENGRAM_CONV,          // oellm-ambitious: dilated depthwise conv, expanded to a dense kernel
+    LLM_TENSOR_ENGRAM_GATE_SCALE,    // oellm-ambitious: logit scale per gate
+    LLM_TENSOR_ENGRAM_QUERY_MIX,     // oellm-ambitious: query = read + mix (stream - read), per gate
     LLM_TENSOR_DFLASH_ATTN_CONV_BASE,
     LLM_TENSOR_DFLASH_ATTN_CONV_PROJ,
     LLM_TENSOR_DFLASH_FFN_CONV_BASE,

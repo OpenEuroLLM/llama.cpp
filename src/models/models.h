@@ -3650,3 +3650,106 @@ struct llama_model_domyn_edge : public llama_model_base {
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
 };
+
+// OpenEuroLLM ambitious hybrid: one layer per block (attention, CKDA, MoE, Engram, V layer, MLP), each wrapped by an
+// mHC read / write over n residual streams
+struct llama_model_oellm_ambitious : public llama_model_base {
+    llama_model_oellm_ambitious(const struct llama_model_params & params) : llama_model_base(params) {}
+
+    enum block_kind : uint8_t {
+        BLOCK_ATTN    = 0,
+        BLOCK_CKDA    = 1,
+        BLOCK_MOE     = 2,
+        BLOCK_ENGRAM  = 3,
+        BLOCK_KVSHARE = 4,
+        BLOCK_MLP     = 5,
+    };
+
+    struct layer_ext {
+        ggml_tensor * mhc_fn    = nullptr; // [n*n_embd, 2n + n*n]
+        ggml_tensor * mhc_base  = nullptr; // [2n + n*n]
+        ggml_tensor * mhc_scale = nullptr; // [3]
+
+        ggml_tensor * attn_gate = nullptr;
+        ggml_tensor * ssm_g_b_b = nullptr;
+
+        ggml_tensor * eg_table      = nullptr;
+        ggml_tensor * eg_sign       = nullptr;
+        ggml_tensor * eg_key        = nullptr;
+        ggml_tensor * eg_value      = nullptr;
+        ggml_tensor * eg_norm_hid   = nullptr;
+        ggml_tensor * eg_norm_key   = nullptr;
+        ggml_tensor * eg_norm_conv  = nullptr;
+        ggml_tensor * eg_conv       = nullptr;
+        ggml_tensor * eg_gate_scale = nullptr;
+        ggml_tensor * eg_query_mix  = nullptr;
+    };
+
+    std::vector<uint8_t>   blocks;
+    std::vector<int32_t>   kv_src;   // V layers: the attention layer whose KV they read, else -1
+    std::vector<float>     res_gate; // V layers: residual gate rho, 1 = none
+    std::vector<layer_ext> ext;
+
+    uint32_t mhc_n     = 4;
+    uint32_t mhc_iters = 20;
+    float    mhc_eps   = 1e-5f;
+    float    xsa_eps   = 1e-6f;
+    float    embd_scale = 1.0f;
+
+    uint32_t kda_heads       = 0;
+    float    kda_beta_max    = 1.0f;
+    float    kda_lower_bound = -5.0f;
+    float    kda_norm_eps    = 1e-5f;
+
+    float    clamp = 0.0f; // SwiGLU clamp of the shared expert and dense MLP, 0 = none
+
+    // Engram
+    std::vector<uint32_t> eg_orders;
+    uint32_t eg_heads    = 0;
+    uint32_t eg_dim      = 0;
+    uint32_t eg_kernel   = 0;
+    uint32_t eg_gates    = 1;
+    uint32_t eg_sign_n   = 0;
+    float    eg_query_eps = 1e-5f;
+    std::vector<uint32_t> eg_sizes;
+    std::vector<int64_t>  eg_offsets;
+    std::vector<uint64_t> eg_mult;      // [n_engram_layers][n_lookups][max_order]
+    std::vector<uint64_t> eg_sign_mult; // same layout, empty without the sign hash
+
+    uint32_t eg_n_lookups() const { return (uint32_t) eg_orders.size() * eg_heads; }
+    uint32_t eg_max_order() const;
+    int      eg_index(int il) const;
+
+    // table rows (and sign rows) of the ubatch tokens, [n_tokens][n_lookups], from the token ids and their predecessors
+    void engram_rows(int e, const llama_ubatch & ubatch, const std::vector<llama_token> & prev,
+            std::vector<int32_t> & rows, std::vector<int32_t> & sign_rows) const;
+
+    void load_arch_hparams(llama_model_loader & ml) override;
+    void load_arch_tensors(llama_model_loader & ml) override;
+    uint32_t graph_nodes_per_tensor() const override { return 64; }
+
+    struct graph : public llm_build_delta_net_base {
+        graph(const llm_graph_params & params);
+
+        const llama_model_oellm_ambitious & am;
+
+        struct mhc_read {
+            ggml_tensor * x;    // [n_embd, n_tokens]
+            ggml_tensor * post; // [1, n, n_tokens]
+            ggml_tensor * mix;  // [n, n, n_tokens], [j, i]: stream i reads mix[j, i] of stream j
+        };
+
+        mhc_read build_mhc_read(ggml_tensor * streams, int il);
+        ggml_tensor * build_mhc_write(ggml_tensor * streams, ggml_tensor * out, const mhc_read & rd, bool per_stream, int il);
+
+        ggml_tensor * build_swiglu_ffn(ggml_tensor * x, ggml_tensor * up, ggml_tensor * gate, ggml_tensor * down, int il);
+        ggml_tensor * build_xsa_gate(ggml_tensor * o, ggml_tensor * v, ggml_tensor * gate, int il);
+        ggml_tensor * build_ckda(llm_graph_input_rs * inp, ggml_tensor * x, int il);
+        ggml_tensor * build_ckda_conv(llm_graph_input_rs * inp, ggml_tensor * rows, int64_t qkv, ggml_tensor * x,
+                ggml_tensor * w, int64_t d_inner, int il);
+        ggml_tensor * build_engram(llm_graph_input_rs * inp, ggml_tensor * x, ggml_tensor * streams,
+                ggml_tensor * rows, ggml_tensor * sign_rows, int il);
+    };
+
+    std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
+};

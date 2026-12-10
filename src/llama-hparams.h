@@ -461,6 +461,13 @@ struct llama_hparams {
     std::array<float, LLAMA_MAX_LAYERS> swiglu_clamp_shexp; // shared expert
     std::array<float, LLAMA_MAX_LAYERS> swiglu_clamp;       // dense FFN
 
+    // oellm-ambitious: bounded post-activation norm of the (Swi)GLU output, act / max(rms(act), floor)
+    bool  pab_exp   = false; // routed experts
+    bool  pab_shexp = false; // shared expert and dense MLP
+    float pab_floor = 0.0f;
+    // oellm-ambitious: the Engram conv history of a recurrent row, n_gates * n_embd * (kernel - 1) * dilation
+    uint32_t engram_conv_state = 0;
+
     // this value n_pattern means that every nth layer is dense (i.e. non-SWA)
     // dense_first means whether the pattern is start with a dense layer
     // note that if n_pattern == 0, all layers are SWA

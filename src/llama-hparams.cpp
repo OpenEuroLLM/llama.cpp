@@ -230,7 +230,8 @@ uint32_t llama_hparams::n_embd_r() const {
         // for Kimi KDA layers
         // Conv state for Q, K, V: 3 * (d_conv - 1) * n_head * head_dim
         const uint32_t d_inner = n_head() * n_embd_head_kda;  // 32 * 128 = 4096
-        return 3 * (ssm_d_conv > 0 ? ssm_d_conv - 1 : 3) * d_inner;
+        // oellm-ambitious: the Engram layers keep their conv history in the same rows
+        return std::max(3 * (ssm_d_conv > 0 ? ssm_d_conv - 1 : 3) * d_inner, engram_conv_state);
     }
 
     // TODO: maybe support other convolution strides than 1

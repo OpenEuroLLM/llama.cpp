@@ -657,6 +657,7 @@ class MODEL_ARCH(IntEnum):
     CLEF_OMNI        = auto()
     CLOVER_MOE       = auto()
     QWEN4EXP         = auto()
+    OELLM_AMBITIOUS  = auto()
     PHI2             = auto()
     PHI3             = auto()
     PHIMOE           = auto()
@@ -1556,6 +1557,19 @@ class MODEL_TENSOR(IntEnum):
     ENGRAM_LOOKUP_NORM     = auto()
     ENGRAM_PRE_GAMMA       = auto()
     ENGRAM_HC_SCALE        = auto()
+    MHC_FN                 = auto()  # oellm-ambitious
+    MHC_BASE               = auto()  # oellm-ambitious
+    MHC_SCALE              = auto()  # oellm-ambitious
+    ENGRAM_TABLE           = auto()  # oellm-ambitious
+    ENGRAM_SIGN            = auto()  # oellm-ambitious
+    ENGRAM_KEY             = auto()  # oellm-ambitious
+    ENGRAM_VALUE           = auto()  # oellm-ambitious
+    ENGRAM_NORM_HIDDEN     = auto()  # oellm-ambitious
+    ENGRAM_NORM_KEY        = auto()  # oellm-ambitious
+    ENGRAM_NORM_CONV       = auto()  # oellm-ambitious
+    ENGRAM_CONV            = auto()  # oellm-ambitious
+    ENGRAM_GATE_SCALE      = auto()  # oellm-ambitious
+    ENGRAM_QUERY_MIX       = auto()  # oellm-ambitious
     DFLASH_ATTN_CONV_BASE  = auto()
     DFLASH_ATTN_CONV_PROJ  = auto()
     DFLASH_FFN_CONV_BASE   = auto()
@@ -1691,6 +1705,7 @@ MODEL_ARCH_NAMES: dict[MODEL_ARCH, str] = {
     MODEL_ARCH.CLEF_OMNI:        "clef-omni",
     MODEL_ARCH.CLOVER_MOE:       "clover_moe",
     MODEL_ARCH.QWEN4EXP:         "qwen4exp",
+    MODEL_ARCH.OELLM_AMBITIOUS:  "oellm-ambitious",
     MODEL_ARCH.PHI2:             "phi2",
     MODEL_ARCH.PHI3:             "phi3",
     MODEL_ARCH.PHIMOE:           "phimoe",
@@ -2629,6 +2644,19 @@ TENSOR_NAMES: dict[MODEL_TENSOR, str] = {
     MODEL_TENSOR.ENGRAM_LOOKUP_NORM:        "blk.{bid}.engram_lookup_norm",
     MODEL_TENSOR.ENGRAM_PRE_GAMMA:          "blk.{bid}.engram_pre_gamma",
     MODEL_TENSOR.ENGRAM_HC_SCALE:           "blk.{bid}.engram_hc_scale",
+    MODEL_TENSOR.MHC_FN: "blk.{bid}.mhc_fn",
+    MODEL_TENSOR.MHC_BASE: "blk.{bid}.mhc_base",
+    MODEL_TENSOR.MHC_SCALE: "blk.{bid}.mhc_scale",
+    MODEL_TENSOR.ENGRAM_TABLE: "blk.{bid}.engram_table",
+    MODEL_TENSOR.ENGRAM_SIGN: "blk.{bid}.engram_sign",
+    MODEL_TENSOR.ENGRAM_KEY: "blk.{bid}.engram_key",
+    MODEL_TENSOR.ENGRAM_VALUE: "blk.{bid}.engram_value",
+    MODEL_TENSOR.ENGRAM_NORM_HIDDEN: "blk.{bid}.engram_norm_hidden",
+    MODEL_TENSOR.ENGRAM_NORM_KEY: "blk.{bid}.engram_norm_key",
+    MODEL_TENSOR.ENGRAM_NORM_CONV: "blk.{bid}.engram_norm_conv",
+    MODEL_TENSOR.ENGRAM_CONV: "blk.{bid}.engram_conv",
+    MODEL_TENSOR.ENGRAM_GATE_SCALE: "blk.{bid}.engram_gate_scale",
+    MODEL_TENSOR.ENGRAM_QUERY_MIX: "blk.{bid}.engram_query_mix",
     MODEL_TENSOR.DFLASH_ATTN_CONV_BASE:     "blk.{bid}.attn_conv_base",
     MODEL_TENSOR.DFLASH_ATTN_CONV_PROJ:     "blk.{bid}.attn_conv_proj",
     MODEL_TENSOR.DFLASH_FFN_CONV_BASE:      "blk.{bid}.ffn_conv_base",
@@ -2670,6 +2698,54 @@ TENSOR_NAMES: dict[MODEL_TENSOR, str] = {
 }
 
 MODEL_TENSORS: dict[MODEL_ARCH, list[MODEL_TENSOR]] = {
+    MODEL_ARCH.OELLM_AMBITIOUS: [
+        MODEL_TENSOR.TOKEN_EMBD,
+        MODEL_TENSOR.OUTPUT_NORM,
+        MODEL_TENSOR.OUTPUT,
+        MODEL_TENSOR.ATTN_NORM,
+        MODEL_TENSOR.ATTN_Q,
+        MODEL_TENSOR.ATTN_K,
+        MODEL_TENSOR.ATTN_V,
+        MODEL_TENSOR.ATTN_OUT,
+        MODEL_TENSOR.ATTN_Q_NORM,
+        MODEL_TENSOR.ATTN_K_NORM,
+        MODEL_TENSOR.ATTN_GATE,
+        MODEL_TENSOR.SSM_CONV1D_Q,
+        MODEL_TENSOR.SSM_CONV1D_K,
+        MODEL_TENSOR.SSM_CONV1D_V,
+        MODEL_TENSOR.SSM_F_A,
+        MODEL_TENSOR.SSM_F_B,
+        MODEL_TENSOR.SSM_BETA,
+        MODEL_TENSOR.SSM_A,
+        MODEL_TENSOR.SSM_DT,
+        MODEL_TENSOR.SSM_G_A,
+        MODEL_TENSOR.SSM_G_B,
+        MODEL_TENSOR.SSM_NORM,
+        MODEL_TENSOR.FFN_GATE_INP,
+        MODEL_TENSOR.FFN_EXP_PROBS_B,
+        MODEL_TENSOR.FFN_GATE_EXP,
+        MODEL_TENSOR.FFN_UP_EXP,
+        MODEL_TENSOR.FFN_DOWN_EXP,
+        MODEL_TENSOR.FFN_GATE_SHEXP,
+        MODEL_TENSOR.FFN_UP_SHEXP,
+        MODEL_TENSOR.FFN_DOWN_SHEXP,
+        MODEL_TENSOR.FFN_GATE,
+        MODEL_TENSOR.FFN_UP,
+        MODEL_TENSOR.FFN_DOWN,
+        MODEL_TENSOR.MHC_FN,
+        MODEL_TENSOR.MHC_BASE,
+        MODEL_TENSOR.MHC_SCALE,
+        MODEL_TENSOR.ENGRAM_TABLE,
+        MODEL_TENSOR.ENGRAM_SIGN,
+        MODEL_TENSOR.ENGRAM_KEY,
+        MODEL_TENSOR.ENGRAM_VALUE,
+        MODEL_TENSOR.ENGRAM_NORM_HIDDEN,
+        MODEL_TENSOR.ENGRAM_NORM_KEY,
+        MODEL_TENSOR.ENGRAM_NORM_CONV,
+        MODEL_TENSOR.ENGRAM_CONV,
+        MODEL_TENSOR.ENGRAM_GATE_SCALE,
+        MODEL_TENSOR.ENGRAM_QUERY_MIX,
+    ],
     MODEL_ARCH.MMPROJ: [
         MODEL_TENSOR.V_MMPROJ,
         MODEL_TENSOR.V_MMPROJ_FC,

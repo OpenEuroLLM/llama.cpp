@@ -2659,7 +2659,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
                         const float limit = hparams.swiglu_clamp_exp[il];
                         constexpr float eps = 1e-6f;
                         if (limit > eps) {
-                            if (arch == LLM_ARCH_MAPLE || arch == LLM_ARCH_DEEPSEEK4 || arch == LLM_ARCH_DEEPSEEK41 || arch == LLM_ARCH_GLM5_NEXT || (arch == LLM_ARCH_DFLASH && hparams.dsv4_hc_mult > 0) || arch == LLM_ARCH_HY_V4 || arch == LLM_ARCH_HY_V4_FLASH) {
+                            if (arch == LLM_ARCH_MAPLE || arch == LLM_ARCH_DEEPSEEK4 || arch == LLM_ARCH_DEEPSEEK41 || arch == LLM_ARCH_GLM5_NEXT || (arch == LLM_ARCH_DFLASH && hparams.dsv4_hc_mult > 0) || arch == LLM_ARCH_HY_V4 || arch == LLM_ARCH_HY_V4_FLASH || arch == LLM_ARCH_OELLM_AMBITIOUS) {
                                 cur = ggml_swiglu_clamp(ctx0, cur, up, limit);
                             } else {
                                 up = ggml_clamp(ctx0, up, -limit, limit);
@@ -2733,6 +2733,14 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
                 } break;
             default:
                 GGML_ABORT("fatal error");
+        }
+
+        if (hparams.pab_exp) {
+            // bounded post-activation norm (oellm-ambitious): act / sqrt(max(mean(act^2) + eps, floor^2))
+            ggml_tensor * ms = ggml_mean(ctx0, ggml_sqr(ctx0, cur));
+            ms = ggml_clamp(ctx0, ggml_scale_bias(ctx0, ms, 1.0f, hparams.f_norm_rms_eps), hparams.pab_floor*hparams.pab_floor, INFINITY);
+            cur = ggml_div(ctx0, cur, ggml_sqrt(ctx0, ms));
+            cb(cur, "ffn_moe_pab", il);
         }
 
         // TODO: this graph-level rescaling should only be applied when the corresponding backend does not support

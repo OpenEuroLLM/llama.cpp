@@ -192,6 +192,7 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
     { LLM_ARCH_INKLING2,         "inkling2"         },
     { LLM_ARCH_INKLING2_LOOP,    "inkling2_loop"    },
     { LLM_ARCH_DOMYN_EDGE,       "domynedge"        },
+    { LLM_ARCH_OELLM_AMBITIOUS,  "oellm-ambitious"  },
     { LLM_ARCH_UNKNOWN,          "(unknown)"        },
 };
 
@@ -431,6 +432,27 @@ static const std::map<llm_kv, const char *> LLM_KV_NAMES = {
     { LLM_KV_KDA_HEAD_DIM,         "%s.kda.head_dim"         },
     { LLM_KV_KDA_SAFE_GATE,        "%s.kda.safe_gate"        },
     { LLM_KV_KDA_GATE_LOWER_BOUND, "%s.kda.gate_lower_bound" },
+    { LLM_KV_KDA_HEAD_COUNT,       "%s.kda.head_count"       },
+    { LLM_KV_KDA_BETA_MAX,         "%s.kda.beta_max"         },
+    { LLM_KV_KDA_NORM_EPS,         "%s.kda.norm_eps"         },
+
+    { LLM_KV_OELLM_BLOCK_TYPES,             "%s.block_types"              },
+    { LLM_KV_OELLM_KV_SHARE_SOURCES,        "%s.kv_share.sources"         },
+    { LLM_KV_OELLM_KV_SHARE_RES_GATE,       "%s.kv_share.res_gate"        },
+    { LLM_KV_OELLM_XSA_EPS,                 "%s.attention.xsa_eps"        },
+    { LLM_KV_OELLM_PAB_FLOOR,               "%s.post_act_norm.floor"      },
+    { LLM_KV_OELLM_PAB_EXPERTS,             "%s.post_act_norm.experts"    },
+    { LLM_KV_OELLM_PAB_MLP,                 "%s.post_act_norm.mlp"        },
+    { LLM_KV_OELLM_ENGRAM_NGRAM_ORDERS,     "%s.engram.ngram_orders"      },
+    { LLM_KV_OELLM_ENGRAM_HEAD_COUNT,       "%s.engram.head_count"        },
+    { LLM_KV_OELLM_ENGRAM_EMBED_DIM,        "%s.engram.embed_dim"         },
+    { LLM_KV_OELLM_ENGRAM_CONV_KERNEL,      "%s.engram.conv_kernel"       },
+    { LLM_KV_OELLM_ENGRAM_TABLE_SIZES,      "%s.engram.table_sizes"       },
+    { LLM_KV_OELLM_ENGRAM_HASH_MULTIPLIERS, "%s.engram.hash_multipliers"  },
+    { LLM_KV_OELLM_ENGRAM_SIGN_MULTIPLIERS, "%s.engram.sign_multipliers"  },
+    { LLM_KV_OELLM_ENGRAM_SIGN_TABLE_SIZE,  "%s.engram.sign_table_size"   },
+    { LLM_KV_OELLM_ENGRAM_GATE_COUNT,       "%s.engram.gate_count"        },
+    { LLM_KV_OELLM_ENGRAM_QUERY_EPS,        "%s.engram.query_eps"         },
 
     { LLM_KV_WKV_HEAD_SIZE, "%s.wkv.head_size" },
 
@@ -933,6 +955,19 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
     { LLM_TENSOR_ENGRAM_LOOKUP_NORM,                     "blk.%d.engram_lookup_norm" },
     { LLM_TENSOR_ENGRAM_PRE_GAMMA,                       "blk.%d.engram_pre_gamma" },
     { LLM_TENSOR_ENGRAM_HC_SCALE,                        "blk.%d.engram_hc_scale" },
+    { LLM_TENSOR_MHC_FN,                                 "blk.%d.mhc_fn" },
+    { LLM_TENSOR_MHC_BASE,                               "blk.%d.mhc_base" },
+    { LLM_TENSOR_MHC_SCALE,                              "blk.%d.mhc_scale" },
+    { LLM_TENSOR_ENGRAM_TABLE,                           "blk.%d.engram_table" },
+    { LLM_TENSOR_ENGRAM_SIGN,                            "blk.%d.engram_sign" },
+    { LLM_TENSOR_ENGRAM_KEY,                             "blk.%d.engram_key" },
+    { LLM_TENSOR_ENGRAM_VALUE,                           "blk.%d.engram_value" },
+    { LLM_TENSOR_ENGRAM_NORM_HIDDEN,                     "blk.%d.engram_norm_hidden" },
+    { LLM_TENSOR_ENGRAM_NORM_KEY,                        "blk.%d.engram_norm_key" },
+    { LLM_TENSOR_ENGRAM_NORM_CONV,                       "blk.%d.engram_norm_conv" },
+    { LLM_TENSOR_ENGRAM_CONV,                            "blk.%d.engram_conv" },
+    { LLM_TENSOR_ENGRAM_GATE_SCALE,                      "blk.%d.engram_gate_scale" },
+    { LLM_TENSOR_ENGRAM_QUERY_MIX,                       "blk.%d.engram_query_mix" },
     { LLM_TENSOR_DFLASH_ATTN_CONV_BASE,                  "blk.%d.attn_conv_base" },
     { LLM_TENSOR_DFLASH_ATTN_CONV_PROJ,                  "blk.%d.attn_conv_proj" },
     { LLM_TENSOR_DFLASH_FFN_CONV_BASE,                   "blk.%d.ffn_conv_base" },
@@ -1375,6 +1410,19 @@ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
     {LLM_TENSOR_ENGRAM_LOOKUP_NORM,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_ENGRAM_PRE_GAMMA,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_ENGRAM_HC_SCALE,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_ADD}},
+    {LLM_TENSOR_MHC_FN,                     {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_MHC_BASE,                   {LLM_TENSOR_LAYER_REPEATING, GGML_OP_ADD}},
+    {LLM_TENSOR_MHC_SCALE,                  {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_ENGRAM_TABLE,               {LLM_TENSOR_LAYER_REPEATING, GGML_OP_GET_ROWS}},
+    {LLM_TENSOR_ENGRAM_SIGN,                {LLM_TENSOR_LAYER_REPEATING, GGML_OP_GET_ROWS}},
+    {LLM_TENSOR_ENGRAM_KEY,                 {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_ENGRAM_VALUE,               {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_ENGRAM_NORM_HIDDEN,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_ENGRAM_NORM_KEY,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_ENGRAM_NORM_CONV,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_ENGRAM_CONV,                {LLM_TENSOR_LAYER_REPEATING, GGML_OP_SSM_CONV}},
+    {LLM_TENSOR_ENGRAM_GATE_SCALE,          {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_ENGRAM_QUERY_MIX,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_DFLASH_ATTN_CONV_BASE,      {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
     {LLM_TENSOR_DFLASH_ATTN_CONV_PROJ,      {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
     {LLM_TENSOR_DFLASH_FFN_CONV_BASE,       {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
@@ -1522,6 +1570,7 @@ bool llm_arch_is_hybrid(const llm_arch & arch) {
         case LLM_ARCH_ZONOS3:
         case LLM_ARCH_INKLING2:
         case LLM_ARCH_INKLING2_LOOP:
+        case LLM_ARCH_OELLM_AMBITIOUS:
             return true;
         default:
             return false;

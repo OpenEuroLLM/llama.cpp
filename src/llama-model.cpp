@@ -383,6 +383,8 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
             return new llama_model_clover_moe(params);
         case LLM_ARCH_QWEN4EXP:
             return new llama_model_qwen4exp(params);
+        case LLM_ARCH_OELLM_AMBITIOUS:
+            return new llama_model_oellm_ambitious(params);
         case LLM_ARCH_MISTRAL3:
             return new llama_model_mistral3(params);
         case LLM_ARCH_EAGLE3:
@@ -3457,7 +3459,16 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                     // a null filter_idx means the GGUF has no indexer tensors
                     llama_memory_hybrid::layer_filter_cb filter_idx  = nullptr;
                     const bool needs_mem_idx = (arch == LLM_ARCH_QWEN4EXP || arch == LLM_ARCH_KIMI_K31);
-                    if (arch == LLM_ARCH_KIMI_K31) {
+                    if (arch == LLM_ARCH_OELLM_AMBITIOUS) {
+                        // KV only for the attention layers (the V layers read their source's), recurrent rows for
+                        // the CKDA and Engram layers, nothing for the MoE / MLP layers
+                        filter_attn = [&](uint32_t il) {
+                            return !hparams.is_recr(il) && hparams.n_head_kv(il) > 0;
+                        };
+                        filter_recr = [&](uint32_t il) {
+                            return hparams.is_recr(il);
+                        };
+                    } else if (arch == LLM_ARCH_KIMI_K31) {
                         // DSA layers keep a K-only MLA cache plus a per-token indexer key cache,
                         // the KDA layers stay recurrent
                         filter_attn = [&](uint32_t il) {
@@ -3857,6 +3868,7 @@ llama_rope_type llama_model_rope_type(const llama_model * model) {
         case LLM_ARCH_INKLING2:
         case LLM_ARCH_INKLING2_LOOP:
         case LLM_ARCH_KOKORO:
+        case LLM_ARCH_OELLM_AMBITIOUS:
             return LLAMA_ROPE_TYPE_NONE;
 
         // use what we call a normal RoPE, operating on pairs of consecutive head values
