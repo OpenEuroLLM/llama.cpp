@@ -715,12 +715,18 @@ llama_model_oellm_ambitious::graph::graph(const llm_graph_params & params) :
                         Q = build_norm(Q, layer.attn_q_norm, nullptr, LLM_NORM_RMS, il);
                     }
                     const auto * mctx_kv = inp_attn->mctx;
-                    GGML_ASSERT(inp_attn->self_k_rot[src] == nullptr && inp_attn->self_v_rot[src] == nullptr);
+                    // a rotated (quantized) KV cache: the queries take the keys' rotation, the output undoes the values'
+                    if (inp_attn->self_k_rot[src]) {
+                        Q = llama_mul_mat_hadamard(ctx0, Q, inp_attn->self_k_rot[src]);
+                    }
                     ggml_tensor * Kc = mctx_kv->get_k(ctx0, src);
                     ggml_tensor * Vc = mctx_kv->get_v(ctx0, src);
                     ggml_tensor * o = build_attn_mha(Q, Kc, Vc, inp_attn->self_attn_mask.raw, inp_attn->self_attn_mask.rows,
                             nullptr, nullptr, nullptr, nullptr, 0, 1.0f/sqrtf((float) dh), il,
                             mctx_kv->get_k_scale(src), mctx_kv->get_v_scale(src));
+                    if (inp_attn->self_v_rot[src]) {
+                        o = llama_mul_mat_hadamard(ctx0, o, inp_attn->self_v_rot[src]);
+                    }
                     o = ggml_reshape_3d(ctx0, o, dh, nh, n_tokens);
                     ggml_tensor * gate = e.attn_gate ? build_lora_mm(e.attn_gate, cur) : nullptr;
                     out = build_lora_mm(layer.wo, build_xsa_gate(o, vcur[src], gate, il));

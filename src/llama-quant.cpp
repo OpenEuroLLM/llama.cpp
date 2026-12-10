@@ -364,6 +364,15 @@ static bool tensor_allows_quantization(const llama_model_quantize_params * param
 
     // do not quantize MiniMax's indexer projection weights, they are tiny
     quantize &= name.find("indexer.k_proj.weight") == std::string::npos;
+
+    // oellm-ambitious: the mHC projection and the small Engram gate / conv tensors stay as converted, the +-1 sign
+    // rows too (Q4_0 does not represent -1 exactly)
+    if (arch == LLM_ARCH_OELLM_AMBITIOUS) {
+        quantize &= name.find("mhc_")             == std::string::npos;
+        quantize &= name.find("engram_norm_")     == std::string::npos;
+        quantize &= name.find("engram_conv.")     == std::string::npos;
+        quantize &= name.find("engram_sign.")     == std::string::npos;
+    }
     quantize &= name.find("indexer.q_proj.weight") == std::string::npos;
 
     // metis16: small control tensors that steer every layer; the stream and hc_ tables (ne[0] = 4) would fall back to F16
